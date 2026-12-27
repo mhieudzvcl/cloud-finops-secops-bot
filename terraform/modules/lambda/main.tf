@@ -184,8 +184,8 @@ resource "aws_iam_role" "remediator" {
   tags               = var.tags
 }
 
-# checkov:skip=CKV_AWS_109:Account-wide CSPM remediation requires PutBucketPublicAccessBlock across buckets with tag guardrails
 data "aws_iam_policy_document" "remediator_scoped" {
+  # checkov:skip=CKV_AWS_109:Account-wide CSPM remediation requires PutBucketPublicAccessBlock across buckets with tag guardrails
   statement {
     sid    = "CloudWatchLogsAndXRay"
     effect = "Allow"
