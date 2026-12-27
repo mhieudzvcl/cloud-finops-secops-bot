@@ -16,10 +16,17 @@ RUNTIME_PACKAGES = (
     "aws-lambda-powertools[tracer]>=3.3.0",
     "requests>=2.32.0",
 )
+DEFAULT_LAMBDA_PLATFORM = "manylinux2014_aarch64"
+DEFAULT_LAMBDA_PYTHON = "3.12"
 
 
-def build_package(output_path: Path, include_deps: bool = True) -> Path:
-    """Package src/ (and optional third-party runtime deps) into a zip archive."""
+def build_package(
+    output_path: Path,
+    include_deps: bool = True,
+    target_platform: str = DEFAULT_LAMBDA_PLATFORM,
+    python_version: str = DEFAULT_LAMBDA_PYTHON,
+) -> Path:
+    """Package src/ (and optional Linux ARM64 runtime wheels) into a reproducible zip archive."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="cloudshield-build-") as tmp_dir:
@@ -34,8 +41,20 @@ def build_package(output_path: Path, include_deps: bool = True) -> Path:
                 "--quiet",
                 "--target",
                 str(stage_dir),
-                *RUNTIME_PACKAGES,
             ]
+            if target_platform and target_platform.lower() != "native":
+                cmd.extend(
+                    [
+                        "--platform",
+                        target_platform,
+                        "--implementation",
+                        "cp",
+                        "--python-version",
+                        python_version,
+                        "--only-binary=:all:",
+                    ]
+                )
+            cmd.extend(RUNTIME_PACKAGES)
             subprocess.run(cmd, check=True)  # noqa: S603
 
         shutil.copytree(
@@ -68,8 +87,26 @@ def main() -> None:
         action="store_true",
         help="Package only src/ without installing pip runtime dependencies.",
     )
+    parser.add_argument(
+        "--platform",
+        default=DEFAULT_LAMBDA_PLATFORM,
+        help=(
+            "Target wheel platform for AWS Lambda (default: manylinux2014_aarch64; "
+            "pass 'native' to install for the current host OS)."
+        ),
+    )
+    parser.add_argument(
+        "--python-version",
+        default=DEFAULT_LAMBDA_PYTHON,
+        help="Target Python runtime version for AWS Lambda (default: 3.12).",
+    )
     args = parser.parse_args()
-    result = build_package(Path(args.output), include_deps=not args.no_deps)
+    result = build_package(
+        output_path=Path(args.output),
+        include_deps=not args.no_deps,
+        target_platform=args.platform,
+        python_version=args.python_version,
+    )
     print(f"Built Lambda package: {result} ({result.stat().st_size:,} bytes)")
 
 
