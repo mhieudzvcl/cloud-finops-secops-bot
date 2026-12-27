@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloudshield-finops-bot"
+version = "1.0.0"
+description = "Serverless AWS Cost Optimization (FinOps) & Security Compliance (CSPM/SecOps) Engine"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [{ name = "Huynh Minh Hieu", email = "mhieudzvcl@gmail.com" }]
+dependencies = [
+    "boto3>=1.35.0",
+    "aws-lambda-powertools[tracer]>=3.3.0",
+    "requests>=2.32.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+    "pytest-cov>=5.0.0",
+    "moto[ec2,s3,iam,logs,rds,dynamodb,ssm,sns,sqs,awslambda]>=5.0.0",
+    "ruff>=0.7.0",
+    "bandit>=1.7.10",
+]
+
+[project.scripts]
+cloudshield = "src.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B", "SIM"]
+ignore = ["B008"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-v --tb=short"
+
+[tool.coverage.run]
+source = ["src"]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+[tool.bandit]
+targets = ["src"]
+exclude_dirs = ["tests", ".venv"]
