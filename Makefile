@@ -32,6 +32,7 @@ tf-fmt:
 	terraform fmt -check -recursive terraform test-fixtures
 
 tf-validate:
+	cd terraform/bootstrap && terraform init -backend=false && terraform validate
 	cd terraform/environments/dev && terraform init -backend=false && terraform validate
 	cd terraform/environments/prod && terraform init -backend=false && terraform validate
 	cd test-fixtures && terraform init -backend=false && terraform validate

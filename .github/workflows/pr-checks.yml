@@ -69,9 +69,9 @@ jobs:
       - name: Check Terraform formatting
         run: terraform fmt -check -recursive terraform test-fixtures
 
-      - name: Validate dev, prod, and test-fixtures
+      - name: Validate bootstrap, dev, prod, and test-fixtures
         run: |
-          for dir in terraform/environments/dev terraform/environments/prod test-fixtures; do
+          for dir in terraform/bootstrap terraform/environments/dev terraform/environments/prod test-fixtures; do
             echo "Validating $dir"
             terraform -chdir="$dir" init -backend=false
             terraform -chdir="$dir" validate

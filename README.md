@@ -164,9 +164,10 @@ terraform destroy -auto-approve
 
 ---
 
-## 6. Documentation
+## 6. Documentation & Deployment Runbook
 
-1. [Architecture, Safety Guardrails & ADRs](./docs/01-architecture-and-adr.md)
-2. [Step-by-Step Implementation Guide](./docs/02-implementation-guide.md)
-3. [Repository Templates & Reference Configs](./docs/03-repo-templates-and-configs.md)
-4. [CV Highlights, Demo Script & Interview Prep](./docs/04-cv-and-interview-prep.md)
+1. [Deployment & Implementation Runbook (`DEPLOYMENT.md`)](./DEPLOYMENT.md) — Full Phase 0–7 implementation status, AWS Bootstrap/OIDC/Budgets setup, ARM64 Lambda packaging, live demo verification, and DLQ incident runbook.
+2. [Architecture, Safety Guardrails & ADRs](./docs/01-architecture-and-adr.md)
+3. [Step-by-Step Implementation Guide](./docs/02-implementation-guide.md)
+4. [Repository Templates & Reference Configs](./docs/03-repo-templates-and-configs.md)
+5. [CV Highlights, Demo Script & Interview Prep](./docs/04-cv-and-interview-prep.md)
