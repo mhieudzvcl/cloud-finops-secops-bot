@@ -176,6 +176,7 @@ resource "aws_iam_role_policy" "scheduler_invoke" {
 }
 
 resource "aws_scheduler_schedule" "daily_scan" {
+  # checkov:skip=CKV_AWS_297:Uses AWS-owned encryption key to maintain $0/month AWS Free Tier operating cost
   name                         = "${var.project_name}-daily-scan-${var.env}"
   description                  = "Trigger CloudShield FinOps & SecOps daily audit at 08:00 GMT+7"
   schedule_expression          = var.schedule_expression
