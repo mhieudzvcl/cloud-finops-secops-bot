@@ -1,0 +1,6 @@
+aws_region        = "ap-southeast-1"
+target_regions    = ["ap-southeast-1"]
+dry_run           = false
+create_cloudtrail = true
+alert_email       = ""
+# lambda_zip_path = "../../../dist/cloudshield-lambda.zip"

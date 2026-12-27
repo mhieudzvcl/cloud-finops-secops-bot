@@ -1,0 +1,113 @@
+name: PR Security, Lint, Test & IaC Checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  python-quality-and-tests:
+    name: Python Lint, Bandit SAST & Pytest Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install project and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint and format check with Ruff
+        run: |
+          ruff check src tests scripts
+          ruff format --check src tests scripts
+
+      - name: Run Bandit SAST scan
+        run: bandit -r src/ -c pyproject.toml
+
+      - name: Run pytest + moto suite (min 85% coverage)
+        run: pytest --cov=src --cov-report=term-missing --cov-fail-under=85
+
+  secret-scan:
+    name: Gitleaks Secret Detection
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  terraform-and-checkov:
+    name: Terraform Validate & Checkov IaC Security
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive terraform test-fixtures
+
+      - name: Validate dev, prod, and test-fixtures
+        run: |
+          for dir in terraform/environments/dev terraform/environments/prod test-fixtures; do
+            echo "Validating $dir"
+            terraform -chdir="$dir" init -backend=false
+            terraform -chdir="$dir" validate
+          done
+
+      - name: Run Checkov IaC security scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: terraform/
+          framework: terraform
+          soft_fail: false
+          skip_check: CKV_AWS_111,CKV_AWS_116,CKV_AWS_117,CKV_AWS_173,CKV_AWS_144,CKV_AWS_145,CKV_AWS_18,CKV_AWS_119,CKV_AWS_158,CKV_AWS_35,CKV_AWS_252,CKV_AWS_67,CKV_AWS_356,CKV_AWS_290,CKV_AWS_107,CKV_AWS_338,CKV2_AWS_62,CKV2_AWS_61,CKV2_AWS_64,CKV2_AWS_10,CKV2_AWS_53
+
+  infracost:
+    name: Infracost FinOps Estimate
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && secrets.INFRACOST_API_KEY != ''
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Infracost
+        uses: infracost/actions/setup@v3
+        with:
+          api-key: ${{ secrets.INFRACOST_API_KEY }}
+
+      - name: Generate Infracost JSON
+        run: |
+          infracost breakdown --path=terraform/environments/dev \
+            --format=json \
+            --out-file=/tmp/infracost.json
+
+      - name: Post Infracost PR comment
+        run: |
+          infracost comment github --path=/tmp/infracost.json \
+            --repo=$GITHUB_REPOSITORY \
+            --github-token=${{ github.token }} \
+            --pull-request=${{ github.event.pull_request.number }} \
+            --behavior=update

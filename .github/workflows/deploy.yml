@@ -1,0 +1,125 @@
+name: Deploy CloudShield Serverless Infrastructure
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "terraform/**"
+      - "scripts/**"
+      - "pyproject.toml"
+  workflow_dispatch:
+    inputs:
+      deploy_prod:
+        description: "Also trigger production deployment job (requires manual approval)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-southeast-1
+  TERRAFORM_VERSION: "1.9.8"
+
+jobs:
+  build-package:
+    name: Build Lambda Deployment Package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Lambda zip artifact
+        run: python scripts/build_lambda.py --output dist/cloudshield-lambda.zip
+
+      - name: Upload Lambda artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudshield-lambda-zip
+          path: dist/cloudshield-lambda.zip
+          retention-days: 7
+
+  deploy-dev:
+    name: Deploy to Dev (DRY_RUN=true)
+    needs: build-package
+    runs-on: ubuntu-latest
+    environment: dev
+    if: vars.AWS_OIDC_ROLE_DEV != ''
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Lambda artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: cloudshield-lambda-zip
+          path: dist
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_OIDC_ROLE_DEV }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Terraform Init & Apply (Dev)
+        working-directory: terraform/environments/dev
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=cloudshield/dev/terraform.tfstate" \
+            -backend-config="region=${{ env.AWS_REGION }}"
+          terraform plan -out=tfplan -var="lambda_zip_path=${{ github.workspace }}/dist/cloudshield-lambda.zip"
+          terraform apply -auto-approve tfplan
+
+  deploy-prod:
+    name: Deploy to Production (Manual Approval Gate)
+    needs: deploy-dev
+    runs-on: ubuntu-latest
+    environment: production
+    if: vars.AWS_OIDC_ROLE_PROD != '' && (github.event_name == 'push' || inputs.deploy_prod == 'true')
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download Lambda artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: cloudshield-lambda-zip
+          path: dist
+
+      - name: Configure AWS credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_OIDC_ROLE_PROD }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+
+      - name: Terraform Init & Apply (Prod)
+        working-directory: terraform/environments/prod
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}" \
+            -backend-config="key=cloudshield/prod/terraform.tfstate" \
+            -backend-config="region=${{ env.AWS_REGION }}"
+          terraform plan -out=tfplan -var="lambda_zip_path=${{ github.workspace }}/dist/cloudshield-lambda.zip"
+          terraform apply -auto-approve tfplan
