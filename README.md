@@ -1,9 +1,10 @@
 # CloudShield FinOps — Serverless AWS Cost Optimization & Security Compliance Bot
 
+[![CI Checks](https://github.com/mhieudzvcl/cloud-finops-secops-bot/actions/workflows/pr-checks.yml/badge.svg)](https://github.com/mhieudzvcl/cloud-finops-secops-bot/actions/workflows/pr-checks.yml)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Terraform >= 1.9](https://img.shields.io/badge/Terraform-%3E%3D1.9-7B42BC?logo=terraform&logoColor=white)](https://www.terraform.io/)
 [![AWS Serverless](https://img.shields.io/badge/AWS-Serverless-FF9900?logo=amazonaws&logoColor=white)](https://aws.amazon.com/serverless/)
-[![Tests](https://img.shields.io/badge/Pytest%20%2B%20Moto-90%25%2B%20Coverage-2ea44f)](./tests)
+[![Tests](https://img.shields.io/badge/Pytest%20%2B%20Moto-93.8%25%20Coverage-2ea44f)](./tests)
 
 > **Event-Driven Serverless FinOps & CSPM/DevSecOps Platform on AWS**  
 > Built with **Python 3.12 (`boto3` + AWS Lambda Powertools)**, **Modular Terraform IaC**, **pytest + moto** unit tests, and **GitHub Actions OIDC CI/CD** — designed to operate 24/7 within the **AWS Free Tier (~\$0.00/month)**.

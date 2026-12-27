@@ -1,353 +1,129 @@
-# 03 — Cấu trúc Repo & Bộ Template Code / Terraform Sẵn sàng Triển khai
+# 03 — Cấu trúc Repository & Tham chiếu Kỹ thuật Triển khai Thực tế
+
+Tài liệu này ánh xạ chính xác cây thư mục và các thành phần mã nguồn/IaC đã được triển khai trong repository **`mhieudzvcl/cloud-finops-secops-bot`**.
 
 ---
 
-## 1. Cấu trúc thư mục chuẩn
+## 1. Cấu trúc thư mục thực tế của Repository
 
 ```text
-cloudshield-finops-bot/
+cloud-finops-secops-bot/
 ├── src/
+│   ├── __init__.py
+│   ├── cli.py                            # Local read-only scanner CLI (--dry-run, table/json)
 │   ├── common/
-│   │   ├── models.py             # Dataclass Finding, RemediationResult
-│   │   ├── config.py             # Đọc env vars & SSM SecureString
-│   │   ├── storage.py            # Ghi DynamoDB Audit Trail & S3 Report
-│   │   └── notifier.py           # Format & gửi Telegram / Slack
+│   │   ├── models.py                     # Finding, RemediationResult, Category, Severity, FindingStatus
+│   │   ├── config.py                     # AppConfig (env) & SSMParameterCache (SecureString)
+│   │   ├── observability.py              # AWS Lambda Powertools (Logger, Tracer, EMF Metrics)
+│   │   ├── storage.py                    # AuditRepository (DynamoDB + TTL) & ReportStore (S3 JSON/CSV)
+│   │   └── notifier.py                   # Telegram HTML, Slack Block Kit & Amazon SNS dispatcher
 │   ├── rules/
-│   │   ├── base.py               # Abstract BaseRule (scan, can_remediate, remediate)
-│   │   ├── registry.py           # Đăng ký toàn bộ rules
+│   │   ├── base.py                       # Abstract BaseRule (4-layer safety guardrails)
+│   │   ├── registry.py                   # RuleRegistry registering all 10 production rules
 │   │   ├── finops/
-│   │   │   ├── ebs_unattached.py
-│   │   │   ├── eip_unused.py
-│   │   │   ├── old_snapshots.py
-│   │   │   ├── stopped_ec2.py
-│   │   │   └── log_group_retention.py
+│   │   │   ├── ebs_unattached.py         # FIN-001: Unattached EBS volumes + safe snapshot/cleanup
+│   │   │   ├── eip_unused.py             # FIN-002: Unassociated Elastic IPs ($3.60/mo)
+│   │   │   ├── old_snapshots.py          # FIN-003: Orphaned EBS snapshots (> 90d, non-AMI)
+│   │   │   ├── stopped_ec2.py            # FIN-004: Long-stopped EC2 instances + attached EBS cost
+│   │   │   └── log_group_retention.py    # FIN-005: Log groups without retention (exempts prod)
 │   │   └── secops/
-│   │       ├── sg_open_admin_ports.py
-│   │       ├── s3_public_access.py
-│   │       ├── s3_encryption.py
-│   │       ├── iam_hygiene.py
-│   │       └── rds_public.py
-│   ├── handlers/
-│   │   ├── daily_scanner.py      # Lambda Entrypoint: Cron Daily Audit
-│   │   ├── realtime_guard.py     # Lambda Entrypoint: SQS CloudTrail Events
-│   │   └── remediator.py         # Lambda Entrypoint: Scoped Remediation
-│   └── cli.py                    # Chạy thử trên local (--dry-run)
+│   │       ├── sg_open_admin_ports.py    # SEC-001: Open 0.0.0.0/0 & ::/0 admin ports / -1
+│   │       ├── s3_public_access.py       # SEC-002: S3 Block Public Access (all 4 flags)
+│   │       ├── s3_encryption.py          # SEC-003: S3 Default Encryption (AES256 + Bucket Key)
+│   │       ├── iam_hygiene.py            # SEC-004: IAM users without MFA or stale keys (> 90d)
+│   │       └── rds_public.py             # SEC-005: PubliclyAccessible RDS instances
+│   └── handlers/
+│       ├── daily_scanner.py              # Lambda: EventBridge Scheduler daily audit
+│       ├── realtime_guard.py             # Lambda: SQS CloudTrail guard (Partial Batch Failures)
+│       └── remediator.py                 # Lambda: Scoped write auto-remediator
 ├── tests/
-│   ├── conftest.py
-│   ├── test_sg_open_admin_ports.py
-│   ├── test_ebs_unattached.py
-│   └── test_s3_public_access.py
+│   ├── conftest.py                       # Isolated moto fixtures (DynamoDB, S3, dummy credentials)
+│   ├── test_finops_rules.py              # Unit tests for FIN-001 .. FIN-005
+│   ├── test_secops_rules.py              # Unit tests for SEC-002 .. SEC-005
+│   ├── test_sg_open_admin_ports.py       # Unit tests for SEC-001 (IPv4, IPv6, -1, exemptions)
+│   ├── test_handlers_and_cli.py          # End-to-end tests for handlers, storage, notifier, CLI
+│   └── test_guardrails_and_scripts.py    # Guardrails, Lambda delegation & scripts unit tests
 ├── terraform/
+│   ├── bootstrap/                        # S3 Remote State, GitHub OIDC Roles, AWS Budgets ($1/$5)
 │   ├── modules/
-│   │   ├── storage/
-│   │   ├── messaging/
-│   │   ├── lambda/
-│   │   ├── triggers/
-│   │   └── observability/
+│   │   ├── storage/                      # DynamoDB Single-Table + S3 Reports Bucket
+│   │   ├── messaging/                    # SQS Queue + DLQ + KMS-encrypted SNS Topic
+│   │   ├── lambda/                       # 3 ARM64 Lambdas + ReadOnly & Scoped Write IAM Roles
+│   │   ├── triggers/                     # CloudTrail + EventBridge Scheduler & Real-Time Rule
+│   │   └── observability/                # CloudWatch Dashboard + DLQ & Lambda Error Alarms
 │   └── environments/
-│       ├── dev/
-│       └── prod/
-├── test-fixtures/                # Dựng tạm tài nguyên lỗi để demo live rồi destroy ngay
-│   └── main.tf
+│       ├── dev/                          # DRY_RUN=true environment + backend.hcl.example
+│       └── prod/                         # DRY_RUN=false environment + backend.hcl.example
+├── test-fixtures/                        # Ephemeral demo Terraform stack (open SSH, orphan EBS, logs)
+├── scripts/
+│   ├── build_lambda.py                   # Cross-platform Linux ARM64 Lambda zip packager
+│   ├── test_chatops.py                   # Phase 0 Telegram/Slack/SSM connectivity verifier
+│   ├── verify_live_demo.py               # Phase 6 live demo audit & SG revocation verifier
+│   ├── deploy.ps1                        # Turnkey PowerShell deploy/destroy helper
+│   └── deploy.sh                         # Turnkey Bash deploy/destroy helper
 ├── .github/workflows/
-│   ├── pr-checks.yml
-│   └── deploy.yml
-├── pyproject.toml
+│   ├── pr-checks.yml                     # Ruff, Bandit, Pytest, Gitleaks, Terraform, Checkov, Infracost
+│   └── deploy.yml                        # AWS OIDC deploy (dev auto -> prod manual approval)
+├── docs/                                 # Architecture/ADRs, Implementation Guide, Templates, CV Prep
+├── DEPLOYMENT.md                         # Complete Phase 0-7 Deployment & Operations Runbook
+├── Makefile                              # Local dev/test/lint/build/terraform targets
+├── pyproject.toml                        # Packaging, Ruff, Pytest, Coverage, Bandit config
+├── .env.example                          # Runtime environment variable template
 └── README.md
 ```
 
 ---
 
-## 2. Code mẫu Python Rule Engine (`src/rules/secops/sg_open_admin_ports.py`)
+## 2. Hợp đồng Plugin Rule Engine (`src/rules/base.py`)
+
+Mọi rule trong `src/rules/finops/` và `src/rules/secops/` đều kế thừa `BaseRule` và dùng chung 4 lớp kiểm tra an toàn trước khi gọi `_execute_remediation()`:
 
 ```python
-from dataclasses import dataclass, field
-from typing import Any
-import boto3
+class BaseRule(ABC):
+    rule_id: str = ""
+    name: str = ""
+    category: str = ""
+    severity: str = ""
+    supports_remediation: bool = False
+    is_global: bool = False
 
-SENSITIVE_PORTS = {22, 3389, 3306, 5432}
-
-
-@dataclass
-class Finding:
-    rule_id: str
-    category: str
-    severity: str
-    resource_id: str
-    region: str
-    description: str
-    estimated_monthly_savings_usd: float = 0.0
-    tags: dict[str, str] = field(default_factory=dict)
-    metadata: dict[str, Any] = field(default_factory=dict)
-
-
-class OpenAdminPortsRule:
-    rule_id = "SEC-001"
-    category = "SECOPS"
-    severity = "CRITICAL"
-
-    def scan(self, session: boto3.Session, region: str) -> list[Finding]:
-        ec2 = session.client("ec2", region_name=region)
-        findings: list[Finding] = []
-        paginator = ec2.get_paginator("describe_security_groups")
-
-        for page in paginator.paginate():
-            for sg in page.get("SecurityGroups", []):
-                tags = {t["Key"]: t["Value"] for t in sg.get("Tags", [])}
-                for perm in sg.get("IpPermissions", []):
-                    from_port = perm.get("FromPort")
-                    to_port = perm.get("ToPort")
-                    if from_port is None or to_port is None:
-                        continue
-
-                    exposed_ports = [
-                        p for p in SENSITIVE_PORTS if from_port <= p <= to_port
-                    ]
-                    if not exposed_ports:
-                        continue
-
-                    open_cidrs = [
-                        r["CidrIp"]
-                        for r in perm.get("IpRanges", [])
-                        if r.get("CidrIp") == "0.0.0.0/0"
-                    ]
-                    if open_cidrs:
-                        findings.append(
-                            Finding(
-                                rule_id=self.rule_id,
-                                category=self.category,
-                                severity=self.severity,
-                                resource_id=sg["GroupId"],
-                                region=region,
-                                description=(
-                                    f"Security Group {sg['GroupId']} exposes sensitive ports "
-                                    f"{exposed_ports} to 0.0.0.0/0"
-                                ),
-                                tags=tags,
-                                metadata={"permission": perm},
-                            )
-                        )
-        return findings
+    @abstractmethod
+    def scan(self, session: boto3.Session, region: str) -> list[Finding]: ...
 
     def is_exempt(self, finding: Finding) -> bool:
-        return finding.tags.get("finops:ignore", "").lower() == "true"
-
-    def remediate(self, session: boto3.Session, finding: Finding, dry_run: bool = True) -> str:
-        if self.is_exempt(finding):
-            return "EXEMPTED"
-        if dry_run:
-            return "DRY_RUN"
-
-        ec2 = session.client("ec2", region_name=finding.region)
-        ec2.revoke_security_group_ingress(
-            GroupId=finding.resource_id,
-            IpPermissions=[finding.metadata["permission"]],
-        )
-        return "REMEDIATED"
+        tags_lower = {k.lower(): str(v).strip() for k, v in finding.tags.items()}
+        if tags_lower.get("finops:ignore", "").lower() == "true":
+            return True
+        if tags_lower.get("finops:protected", "").lower() == "true":
+            return True
+        return bool(tags_lower.get("secops:approved-exception", ""))
 ```
+
+Để thêm rule mới (ví dụ `FIN-006` kiểm tra NAT Gateway nhàn rỗi), chỉ cần:
+1. Tạo class kế thừa `BaseRule` trong `src/rules/finops/`.
+2. Đăng ký vào `build_default_registry()` tại [`src/rules/registry.py`](../src/rules/registry.py).
+3. Thêm unit test `@mock_aws` trong `tests/`.
 
 ---
 
-## 3. Unit Test mẫu với `pytest` + `moto` (`tests/test_sg_open_admin_ports.py`)
+## 3. Luồng Ủy quyền Tách Quyền Scanner -> Remediator
 
-```python
-import boto3
-from moto import mock_aws
-from src.rules.secops.sg_open_admin_ports import OpenAdminPortsRule
-
-
-@mock_aws
-def test_detects_and_remediates_open_ssh():
-    session = boto3.Session(region_name="ap-southeast-1")
-    ec2 = session.client("ec2")
-    vpc_id = ec2.create_vpc(CidrBlock="10.0.0.0/16")["Vpc"]["VpcId"]
-    sg_id = ec2.create_security_group(
-        GroupName="bad-sg", Description="Open SSH", VpcId=vpc_id
-    )["GroupId"]
-    ec2.authorize_security_group_ingress(
-        GroupId=sg_id,
-        IpPermissions=[
-            {
-                "IpProtocol": "tcp",
-                "FromPort": 22,
-                "ToPort": 22,
-                "IpRanges": [{"CidrIp": "0.0.0.0/0"}],
-            }
-        ],
-    )
-
-    rule = OpenAdminPortsRule()
-    findings = rule.scan(session, "ap-southeast-1")
-    assert len(findings) == 1
-    assert findings[0].resource_id == sg_id
-
-    # 1. Dry-run không được sửa tài nguyên
-    assert rule.remediate(session, findings[0], dry_run=True) == "DRY_RUN"
-    assert len(rule.scan(session, "ap-southeast-1")) == 1
-
-    # 2. Chế độ thật phải thu hồi port 22 thành công
-    assert rule.remediate(session, findings[0], dry_run=False) == "REMEDIATED"
-    assert len(rule.scan(session, "ap-southeast-1")) == 0
-
-
-@mock_aws
-def test_respects_ignore_tag_exemption():
-    session = boto3.Session(region_name="ap-southeast-1")
-    ec2 = session.client("ec2")
-    vpc_id = ec2.create_vpc(CidrBlock="10.0.0.0/16")["Vpc"]["VpcId"]
-    sg_id = ec2.create_security_group(
-        GroupName="exempt-sg", Description="Approved bastion", VpcId=vpc_id
-    )["GroupId"]
-    ec2.create_tags(Resources=[sg_id], Tags=[{"Key": "finops:ignore", "Value": "true"}])
-    ec2.authorize_security_group_ingress(
-        GroupId=sg_id,
-        IpPermissions=[
-            {
-                "IpProtocol": "tcp",
-                "FromPort": 22,
-                "ToPort": 22,
-                "IpRanges": [{"CidrIp": "0.0.0.0/0"}],
-            }
-        ],
-    )
-
-    rule = OpenAdminPortsRule()
-    findings = rule.scan(session, "ap-southeast-1")
-    assert rule.remediate(session, findings[0], dry_run=False) == "EXEMPTED"
-```
+* **Scanner Lambdas** (`daily_scanner`, `realtime_guard`) chạy với role `cloudshield-scanner-role-<env>` (chỉ đọc + `lambda:InvokeFunction` tới remediator).
+* **Remediator Lambda** (`remediator`) chạy với role `cloudshield-remediator-role-<env>` bị khóa bởi IAM Condition `StringNotEquals: aws:ResourceTag/finops:protected = true`.
+* Khi `DRY_RUN=true`, ngay cả khi payload sự kiện gửi `{"dry_run": false}`, hàm `run_remediation()` vẫn giữ nguyên `effective_dry_run = True`.
 
 ---
 
-## 4. Terraform mẫu — EventBridge Real-time Rule + SQS + DLQ
+## 4. Biến môi trường & Tham số SSM (`src/common/config.py`)
 
-```hcl
-resource "aws_sqs_queue" "events_dlq" {
-  name                      = "cloudshield-events-dlq-${var.env}"
-  message_retention_seconds = 1209600 # 14 ngày
-  sqs_managed_sse_enabled   = true
-}
-
-resource "aws_sqs_queue" "events_queue" {
-  name                       = "cloudshield-events-${var.env}"
-  visibility_timeout_seconds = 120
-  sqs_managed_sse_enabled    = true
-
-  redrive_policy = jsonencode({
-    deadLetterTargetArn = aws_sqs_queue.events_dlq.arn
-    maxReceiveCount     = 3
-  })
-}
-
-resource "aws_cloudwatch_event_rule" "realtime_secops" {
-  name        = "cloudshield-realtime-secops-${var.env}"
-  description = "Capture high-risk security configuration changes in real time"
-
-  event_pattern = jsonencode({
-    source      = ["aws.ec2", "aws.s3"]
-    detail-type = ["AWS API Call via CloudTrail"]
-    detail = {
-      eventName = [
-        "AuthorizeSecurityGroupIngress",
-        "PutBucketPublicAccessBlock",
-        "DeleteBucketPublicAccessBlock"
-      ]
-    }
-  })
-}
-
-resource "aws_cloudwatch_event_target" "send_to_sqs" {
-  rule      = aws_cloudwatch_event_rule.realtime_secops.name
-  target_id = "CloudShieldSQS"
-  arn       = aws_sqs_queue.events_queue.arn
-}
-```
-
----
-
-## 5. Terraform mẫu — Least-Privilege IAM Policy (Tách Scanner & Remediator)
-
-```hcl
-# Scoped Policy cho Remediator: Cấm tác động vào tài nguyên có tag finops:protected=true
-data "aws_iam_policy_document" "remediator_scoped" {
-  statement {
-    sid    = "AllowRevokeUnsafeSGExceptProtected"
-    effect = "Allow"
-    actions = [
-      "ec2:RevokeSecurityGroupIngress"
-    ]
-    resources = ["*"]
-    condition {
-      test     = "StringNotEquals"
-      variable = "aws:ResourceTag/finops:protected"
-      values   = ["true"]
-    }
-  }
-
-  statement {
-    sid    = "AllowS3PublicBlockAndEncryption"
-    effect = "Allow"
-    actions = [
-      "s3:PutBucketPublicAccessBlock",
-      "s3:PutEncryptionConfiguration"
-    ]
-    resources = ["*"]
-  }
-
-  statement {
-    sid       = "AllowSetLogRetention"
-    effect    = "Allow"
-    actions   = ["logs:PutRetentionPolicy"]
-    resources = ["*"]
-  }
-}
-```
-
----
-
-## 6. Terraform `test-fixtures/main.tf` (Dựng 5 phút để demo rồi `destroy`)
-
-```hcl
-provider "aws" {
-  region = "ap-southeast-1"
-}
-
-data "aws_vpc" "default" {
-  default = true
-}
-
-# 1. Cố tình mở cổng SSH 22 ra toàn thế giới -> Bot phải tự đóng trong < 15 giây!
-resource "aws_security_group" "demo_bad_sg" {
-  name        = "cloudshield-demo-open-ssh"
-  description = "Intentionally insecure SG for CloudShield live demo"
-  vpc_id      = data.aws_vpc.default.id
-
-  ingress {
-    from_port   = 22
-    to_port     = 22
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
-  tags = {
-    Purpose = "cloudshield-demo"
-  }
-}
-
-# 2. Tạo ổ EBS 10GB không gắn EC2 -> Bot FinOps phải phát hiện lãng phí $0.80/tháng
-resource "aws_ebs_volume" "demo_orphan_ebs" {
-  availability_zone = "ap-southeast-1a"
-  size              = 10
-  type              = "gp3"
-  encrypted         = true
-
-  tags = {
-    Name    = "cloudshield-demo-orphan-ebs"
-    Purpose = "cloudshield-demo"
-  }
-}
-
-# 3. Tạo Log Group không có retention -> Bot phải tự set 30 ngày
-resource "aws_cloudwatch_log_group" "demo_infinite_logs" {
-  name = "/cloudshield/demo/no-retention"
-}
-```
+| Biến / Tham số | Mặc định | Mục đích |
+| :--- | :--- | :--- |
+| `ENV` | `dev` | Tên môi trường (`dev` / `prod`) |
+| `TARGET_REGIONS` | `ap-southeast-1` | Danh sách AWS region cần quét (phân cách dấu phẩy) |
+| `DRY_RUN` | `true` | Công tắc an toàn toàn cục (Kill Switch) |
+| `REMEDIATION_ALLOWLIST` | `FIN-001,FIN-002,FIN-005,SEC-001,SEC-002,SEC-003` | Danh sách rule được phép auto-remediate |
+| `FINDINGS_TABLE` | `cloudshield-findings-<env>` | Bảng DynamoDB lưu audit & summary |
+| `REPORTS_BUCKET` | `cloudshield-reports-<env>-<acct>` | S3 Bucket lưu báo cáo JSON/CSV |
+| `SSM_TELEGRAM_TOKEN_PARAM` | `/cloudshield/<env>/telegram_bot_token` | SSM `SecureString` chứa Telegram Bot Token |
+| `SSM_TELEGRAM_CHAT_ID_PARAM` | `/cloudshield/<env>/telegram_chat_id` | SSM `SecureString` chứa Telegram Chat ID |
+| `SSM_SLACK_WEBHOOK_PARAM` | `/cloudshield/<env>/slack_webhook_url` | SSM `SecureString` chứa Slack Incoming Webhook |
