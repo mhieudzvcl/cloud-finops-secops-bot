@@ -179,11 +179,29 @@ data "aws_iam_policy_document" "github_deploy_permissions" {
   }
 
   statement {
+    sid    = "ManageCloudShieldS3Buckets"
+    effect = "Allow"
+    actions = [
+      "s3:CreateBucket",
+      "s3:DeleteBucket",
+      "s3:Get*",
+      "s3:List*",
+      "s3:PutBucket*",
+      "s3:PutEncryptionConfiguration",
+      "s3:PutLifecycleConfiguration",
+      "s3:DeleteBucketPolicy",
+    ]
+    resources = [
+      "arn:aws:s3:::${var.project_name}-*",
+      "arn:aws:s3:::${var.project_name}-*/*",
+    ]
+  }
+
+  statement {
     sid    = "ManageCloudShieldServerlessStack"
     effect = "Allow"
     actions = [
       "dynamodb:*",
-      "s3:*",
       "sqs:*",
       "sns:*",
       "lambda:*",
